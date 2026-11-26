@@ -112,11 +112,11 @@
             </h4>
             <div class="field-row three">
               <div>
-                <label class="field-label">start x</label>
+                <label class="field-label">start x (cm)</label>
                 <input type="number" step="0.1" v-model.number="start_x2" class="number-input" />
               </div>
               <div>
-                <label class="field-label">end x</label>
+                <label class="field-label">end x (cm)</label>
                 <input type="number" step="0.1" v-model.number="end_x2" class="number-input" />
               </div>
               <div>
@@ -126,11 +126,11 @@
             </div>
             <div class="field-row two">
               <div>
-                <label class="field-label">start y</label>
+                <label class="field-label">start y (cm)</label>
                 <input type="number" step="0.1" v-model.number="start_y2" class="number-input" />
               </div>
               <div>
-                <label class="field-label">end y</label>
+                <label class="field-label">end y (cm)</label>
                 <input type="number" step="0.1" v-model.number="end_y2" class="number-input" />
               </div>
             </div>
@@ -141,8 +141,11 @@
               </div>
             </div>
             <button class="small-btn" @click="addMultipleLines">Add series</button>
+            <p v-if="multiLineValidationError" class="field-error" role="alert">
+              {{ multiLineValidationError }}
+            </p>
           </div>
-          <p class="hint">Set either an end y range or an explicit spacing. Existing lines can still be adjusted individually in Select mode.</p>
+          <p class="hint">The x range defaults to the full page width. Set either an end y range or an explicit spacing. Existing lines can still be adjusted individually in Select mode.</p>
         </section>
 
         <!-- Prickings -->
@@ -861,6 +864,7 @@
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from "vue";
 import { useRoute } from "vue-router";
 import jsPDF from "jspdf";
+import { buildHorizontalLineSeries } from "@/utils/rulingSeries.mjs";
 
 /* -------- Metadata from route -------- */
 const route = useRoute();
@@ -1155,11 +1159,12 @@ const end_x = ref(0);
 const end_y = ref(0);
 
 const start_x2 = ref(0);
-const end_x2 = ref(0);
+const end_x2 = ref(widthCm.value);
 const start_y2 = ref(0);
 const end_y2 = ref(0);
 const line_spacing2 = ref(null);
 const number = ref(2);
+const multiLineValidationError = ref("");
 
 const hor = ref(0);
 const ver = ref(0);
@@ -2405,30 +2410,18 @@ function addSingleLine() {
 }
 
 function addMultipleLines() {
-  const n = Math.max(1, Math.floor(number.value || 1));
-  const y0 = start_y2.value;
-  const hasExplicitSpacing = Number.isFinite(line_spacing2.value) && line_spacing2.value > 0;
-  const y1 = end_y2.value;
-  const step = hasExplicitSpacing
-    ? line_spacing2.value
-    : n === 1
-      ? 0
-      : (y1 - y0) / (n - 1);
-  const newLines = [];
-  for (let i = 0; i < n; i++) {
-    const y = snapPoint(y0 + i * step);
-    newLines.push(
-      makeLine({
-        x1: snapPoint(start_x2.value),
-        y1: y,
-        x2: snapPoint(end_x2.value),
-        y2: y,
-        role: "text-horizontal",
-      })
-    );
+  const result = getMultipleLineSeries();
+  if (result.error) {
+    multiLineValidationError.value = result.error;
+    return;
   }
+
+  const newLines = result.lines.map((line) =>
+    makeLine({ ...line, role: "text-horizontal" })
+  );
   pushUndoSnapshot();
   lines.value = [...lines.value, ...newLines];
+  multiLineValidationError.value = "";
   showGhostMultiLines.value = false;
   ghostMultiLines.value = [];
   if (activeGhostEditor.value === "multi-lines") activeGhostEditor.value = null;
@@ -2507,32 +2500,28 @@ function updateGhostSingleLine() {
 }
 
 function updateGhostMultiLines() {
-  const n = Math.max(1, Math.floor(number.value || 0));
-  const y0 = start_y2.value;
-  const y1 = end_y2.value;
-  const hasExplicitSpacing = Number.isFinite(line_spacing2.value) && line_spacing2.value > 0;
-  if (!Number.isFinite(y0) || (!hasExplicitSpacing && !Number.isFinite(y1)) || !n) {
+  const result = getMultipleLineSeries();
+  if (result.error) {
     ghostMultiLines.value = [];
     showGhostMultiLines.value = false;
     return;
   }
-  const step = hasExplicitSpacing
-    ? line_spacing2.value
-    : n === 1
-      ? 0
-      : (y1 - y0) / (n - 1);
-  const arr = [];
-  for (let i = 0; i < n; i++) {
-    const y = snapPoint(y0 + i * step);
-    arr.push({
-      x1: snapPoint(start_x2.value),
-      y1: y,
-      x2: snapPoint(end_x2.value),
-      y2: y,
-    });
-  }
-  ghostMultiLines.value = arr;
+  ghostMultiLines.value = result.lines;
   showGhostMultiLines.value = isGhostEditorActive("multi-lines");
+}
+
+function getMultipleLineSeries() {
+  return buildHorizontalLineSeries({
+    startX: start_x2.value,
+    endX: end_x2.value,
+    count: number.value,
+    startY: start_y2.value,
+    endY: end_y2.value,
+    spacing: line_spacing2.value,
+    pageWidth: widthCm.value,
+    pageHeight: heightCm.value,
+    snapStep: snapStepCm.value,
+  });
 }
 
 function updateGhostSinglePricking() {
@@ -2601,7 +2590,10 @@ function refreshGhostPreviews() {
 }
 
 watch([start_x, start_y, end_x], refreshGhostPreviews);
-watch([start_x2, end_x2, start_y2, end_y2, line_spacing2, number], refreshGhostPreviews);
+watch([start_x2, end_x2, start_y2, end_y2, line_spacing2, number], () => {
+  multiLineValidationError.value = "";
+  refreshGhostPreviews();
+});
 watch([hor, ver], refreshGhostPreviews);
 watch([hor2, start_y3, end_y3, number2], refreshGhostPreviews);
 watch([circle_x, circle_y, circle_rx, circle_ry, circle_angle], refreshGhostPreviews);
@@ -3715,6 +3707,17 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: #cbd5f5;
   margin-top: 6px;
+}
+
+.field-error {
+  margin: 8px 0 0;
+  padding: 7px 9px;
+  border: 1px solid #ef4444;
+  border-radius: 6px;
+  background: #fee2e2;
+  color: #991b1b;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 /* Buttons & inputs */

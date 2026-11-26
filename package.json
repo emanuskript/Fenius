@@ -9,8 +9,9 @@
   "scripts": {
     "serve": "vue-cli-service serve",
     "build": "npm run audit:book-paths && vue-cli-service build",
-    "verify": "npm run audit:book-paths && npm run lint && vue-cli-service build",
+    "verify": "npm run audit:book-paths && npm run test:ruling-series && npm run lint && vue-cli-service build",
     "lint": "vue-cli-service lint",
+    "test:ruling-series": "node scripts/test-ruling-series.mjs",
     "audit:book-paths": "node scripts/audit-book-paths.mjs",
     "sync:book-paths-assets": "node scripts/sync-book-paths-assets.mjs"
   },
