@@ -97,6 +97,40 @@
               </div>
             </div>
             <button class="small-btn" @click="addSingleLine">Add line</button>
+            <p v-if="singleLineValidationError" class="field-error" role="alert">
+              {{ singleLineValidationError }}
+            </p>
+          </div>
+
+          <div
+            class="ghost-preview-scope"
+            @focusin="setActiveGhostEditor('vertical-line')"
+            @focusout="handleGhostEditorFocusOut('vertical-line', $event)"
+          >
+            <h4>
+              Single vertical line
+              <span class="help-icon" title="Draw a single vertical line">
+                <span class="tooltip">Enter an x coordinate and the top and bottom y coordinates. You can also add a full-height vertical line by clicking the top ruler.</span>
+              </span>
+            </h4>
+            <div class="field-row three">
+              <div>
+                <label class="field-label">x (cm)</label>
+                <input type="number" step="0.1" v-model.number="vertical_x" class="number-input" />
+              </div>
+              <div>
+                <label class="field-label">start y (cm)</label>
+                <input type="number" step="0.1" v-model.number="vertical_start_y" class="number-input" />
+              </div>
+              <div>
+                <label class="field-label">end y (cm)</label>
+                <input type="number" step="0.1" v-model.number="vertical_end_y" class="number-input" />
+              </div>
+            </div>
+            <button class="small-btn" @click="addVerticalLine">Add vertical line</button>
+            <p v-if="verticalLineValidationError" class="field-error" role="alert">
+              {{ verticalLineValidationError }}
+            </p>
           </div>
 
           <div
@@ -105,9 +139,9 @@
             @focusout="handleGhostEditorFocusOut('multi-lines', $event)"
           >
             <h4>
-              Multiple horizontals
-              <span class="help-icon" title="Draw multiple evenly-spaced horizontal lines">
-                <span class="tooltip">Create a series of evenly-spaced horizontal lines. Enter start/end x coordinates, number of lines (#), and the y-range they should span.</span>
+              Multiple parallel lines
+              <span class="help-icon" title="Draw multiple evenly-spaced parallel lines">
+                <span class="tooltip">Create evenly-spaced parallel lines. Use tilt to move every right endpoint down (+) or up (-) so the series follows crooked manuscript ruling.</span>
               </span>
             </h4>
             <div class="field-row three">
@@ -134,10 +168,14 @@
                 <input type="number" step="0.1" v-model.number="end_y2" class="number-input" />
               </div>
             </div>
-            <div class="field-row one">
+            <div class="field-row two">
               <div>
                 <label class="field-label">spacing (cm)</label>
                 <input type="number" min="0.1" step="0.1" v-model.number="line_spacing2" class="number-input" />
+              </div>
+              <div>
+                <label class="field-label">tilt (cm)</label>
+                <input type="number" step="0.1" v-model.number="line_tilt2" class="number-input" />
               </div>
             </div>
             <button class="small-btn" @click="addMultipleLines">Add series</button>
@@ -145,7 +183,7 @@
               {{ multiLineValidationError }}
             </p>
           </div>
-          <p class="hint">The x range defaults to the full page width. Set either an end y range or an explicit spacing. Existing lines can still be adjusted individually in Select mode.</p>
+          <p class="hint">The x range defaults to the full page width. Positive tilt lowers the right endpoint; negative tilt raises it. Existing lines can still be adjusted individually in Select mode.</p>
         </section>
 
         <!-- Prickings -->
@@ -864,7 +902,10 @@
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from "vue";
 import { useRoute } from "vue-router";
 import jsPDF from "jspdf";
-import { buildHorizontalLineSeries } from "@/utils/rulingSeries.mjs";
+import {
+  buildHorizontalLineSeries,
+  buildLineSegment,
+} from "@/utils/rulingSeries.mjs";
 
 /* -------- Metadata from route -------- */
 const route = useRoute();
@@ -1138,6 +1179,7 @@ const selectedIdLabel = computed(() => {
 
 const lineRoleOptions = [
   { value: "text-horizontal", label: "Text line" },
+  { value: "text-vertical", label: "Vertical text line" },
   { value: "bounding", label: "Bounding line" },
   { value: "margin", label: "Margin guideline" },
   { value: "column", label: "Column boundary" },
@@ -1155,14 +1197,20 @@ const globalNotes = ref("");
 /* Manual forms */
 const start_x = ref(0);
 const start_y = ref(0);
-const end_x = ref(0);
-const end_y = ref(0);
+const end_x = ref(widthCm.value);
+const singleLineValidationError = ref("");
+
+const vertical_x = ref(0);
+const vertical_start_y = ref(0);
+const vertical_end_y = ref(heightCm.value);
+const verticalLineValidationError = ref("");
 
 const start_x2 = ref(0);
 const end_x2 = ref(widthCm.value);
 const start_y2 = ref(0);
 const end_y2 = ref(0);
 const line_spacing2 = ref(null);
+const line_tilt2 = ref(0);
 const number = ref(2);
 const multiLineValidationError = ref("");
 
@@ -1193,11 +1241,13 @@ const circle_angle = ref(0);
 
 /* Ghost previews for forms */
 const ghostSingleLine = ref(null);
+const ghostVerticalLine = ref(null);
 const ghostSingleCircle = ref(null);
 const ghostMultiLines = ref([]);
 const ghostSinglePricking = ref(null);
 const ghostMultiPrickings = ref([]);
 const showGhostSingleLine = ref(false);
+const showGhostVerticalLine = ref(false);
 const showGhostSingleCircle = ref(false);
 const showGhostMultiLines = ref(false);
 const showGhostSinglePricking = ref(false);
@@ -1495,6 +1545,13 @@ function drawShapes() {
   ctx.strokeStyle = "#9ca3af";
   if (showGhostSingleLine.value && ghostSingleLine.value) {
     const L = ghostSingleLine.value;
+    ctx.beginPath();
+    ctx.moveTo(cmToPxX(L.x1), cmToPxY(L.y1));
+    ctx.lineTo(cmToPxX(L.x2), cmToPxY(L.y2));
+    ctx.stroke();
+  }
+  if (showGhostVerticalLine.value && ghostVerticalLine.value) {
+    const L = ghostVerticalLine.value;
     ctx.beginPath();
     ctx.moveTo(cmToPxX(L.x1), cmToPxY(L.y1));
     ctx.lineTo(cmToPxX(L.x2), cmToPxY(L.y2));
@@ -2392,20 +2449,38 @@ function handleCanvasClick(e) {
 
 /* -------- Manual ruling / pricking -------- */
 function addSingleLine() {
+  const result = getSingleHorizontalLine();
+  if (result.error) {
+    singleLineValidationError.value = result.error;
+    return;
+  }
   pushUndoSnapshot();
   lines.value = [
     ...lines.value,
-    makeLine({
-      x1: snapPoint(start_x.value),
-      y1: snapPoint(start_y.value),
-      x2: snapPoint(end_x.value),
-      y2: snapPoint(start_y.value), // Use same y value for horizontal line
-      role: "text-horizontal",
-    }),
+    makeLine({ ...result.line, role: "text-horizontal" }),
   ];
+  singleLineValidationError.value = "";
   showGhostSingleLine.value = false;
   ghostSingleLine.value = null;
   if (activeGhostEditor.value === "single-line") activeGhostEditor.value = null;
+  redrawAll();
+}
+
+function addVerticalLine() {
+  const result = getSingleVerticalLine();
+  if (result.error) {
+    verticalLineValidationError.value = result.error;
+    return;
+  }
+  pushUndoSnapshot();
+  lines.value = [
+    ...lines.value,
+    makeLine({ ...result.line, role: "text-vertical" }),
+  ];
+  verticalLineValidationError.value = "";
+  showGhostVerticalLine.value = false;
+  ghostVerticalLine.value = null;
+  if (activeGhostEditor.value === "vertical-line") activeGhostEditor.value = null;
   redrawAll();
 }
 
@@ -2478,25 +2553,49 @@ function addSingleCircle() {
 
 /* -------- Ghost previews (watch form fields) -------- */
 function updateGhostSingleLine() {
-  const x1 = start_x.value;
-  const y = start_y.value;
-  const x2 = end_x.value;
-  if (
-    Number.isFinite(x1) &&
-    Number.isFinite(y) &&
-    Number.isFinite(x2)
-  ) {
-    ghostSingleLine.value = {
-      x1: snapPoint(x1),
-      y1: snapPoint(y),
-      x2: snapPoint(x2),
-      y2: snapPoint(y), // Use same y for both endpoints (horizontal line)
-    };
+  const result = getSingleHorizontalLine();
+  if (!result.error) {
+    ghostSingleLine.value = result.line;
     showGhostSingleLine.value = isGhostEditorActive("single-line");
   } else {
     ghostSingleLine.value = null;
     showGhostSingleLine.value = false;
   }
+}
+
+function updateGhostVerticalLine() {
+  const result = getSingleVerticalLine();
+  if (!result.error) {
+    ghostVerticalLine.value = result.line;
+    showGhostVerticalLine.value = isGhostEditorActive("vertical-line");
+  } else {
+    ghostVerticalLine.value = null;
+    showGhostVerticalLine.value = false;
+  }
+}
+
+function getSingleHorizontalLine() {
+  return buildLineSegment({
+    x1: start_x.value,
+    y1: start_y.value,
+    x2: end_x.value,
+    y2: start_y.value,
+    pageWidth: widthCm.value,
+    pageHeight: heightCm.value,
+    snapStep: snapStepCm.value,
+  });
+}
+
+function getSingleVerticalLine() {
+  return buildLineSegment({
+    x1: vertical_x.value,
+    y1: vertical_start_y.value,
+    x2: vertical_x.value,
+    y2: vertical_end_y.value,
+    pageWidth: widthCm.value,
+    pageHeight: heightCm.value,
+    snapStep: snapStepCm.value,
+  });
 }
 
 function updateGhostMultiLines() {
@@ -2518,6 +2617,7 @@ function getMultipleLineSeries() {
     startY: start_y2.value,
     endY: end_y2.value,
     spacing: line_spacing2.value,
+    tilt: line_tilt2.value,
     pageWidth: widthCm.value,
     pageHeight: heightCm.value,
     snapStep: snapStepCm.value,
@@ -2582,6 +2682,7 @@ function updateGhostSingleCircle() {
 
 function refreshGhostPreviews() {
   updateGhostSingleLine();
+  updateGhostVerticalLine();
   updateGhostMultiLines();
   updateGhostSinglePricking();
   updateGhostMultiPrickings();
@@ -2589,8 +2690,15 @@ function refreshGhostPreviews() {
   redrawAll();
 }
 
-watch([start_x, start_y, end_x], refreshGhostPreviews);
-watch([start_x2, end_x2, start_y2, end_y2, line_spacing2, number], () => {
+watch([start_x, start_y, end_x], () => {
+  singleLineValidationError.value = "";
+  refreshGhostPreviews();
+});
+watch([vertical_x, vertical_start_y, vertical_end_y], () => {
+  verticalLineValidationError.value = "";
+  refreshGhostPreviews();
+});
+watch([start_x2, end_x2, start_y2, end_y2, line_spacing2, line_tilt2, number], () => {
   multiLineValidationError.value = "";
   refreshGhostPreviews();
 });

@@ -27,7 +27,7 @@ export const FLOW_TOUR_STEPS = {
       id: "lines",
       title: "Lines",
       content:
-        "Build single horizontal lines or whole horizontal series here. This is the main control area for ruling lines before you refine them in Select mode.",
+        "Build horizontal or vertical lines and whole parallel series here. Add tilt when the manuscript ruling is slanted, then refine individual endpoints in Select mode.",
       target: ".ruling-page .side-left .panel:nth-of-type(2)",
       placement: "right",
     },

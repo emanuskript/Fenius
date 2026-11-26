@@ -1,5 +1,32 @@
 import assert from "node:assert/strict";
-import { buildHorizontalLineSeries } from "../src/utils/rulingSeries.mjs";
+import {
+  buildHorizontalLineSeries,
+  buildLineSegment,
+} from "../src/utils/rulingSeries.mjs";
+
+const verticalLine = buildLineSegment({
+  x1: 2.5,
+  y1: 1,
+  x2: 2.5,
+  y2: 19,
+  pageWidth: 15,
+  pageHeight: 20,
+});
+
+assert.equal(verticalLine.error, "");
+assert.deepEqual(verticalLine.line, { x1: 2.5, y1: 1, x2: 2.5, y2: 19 });
+
+const invisibleLine = buildLineSegment({
+  x1: 2.5,
+  y1: 1,
+  x2: 2.5,
+  y2: 1,
+  pageWidth: 15,
+  pageHeight: 20,
+});
+
+assert.match(invisibleLine.error, /different endpoints/);
+assert.equal(invisibleLine.line, null);
 
 const validSeries = buildHorizontalLineSeries({
   startX: 0,
@@ -16,6 +43,37 @@ assert.equal(validSeries.error, "");
 assert.equal(validSeries.lines.length, 24);
 assert.deepEqual(validSeries.lines[0], { x1: 0, y1: 1, x2: 15, y2: 1 });
 assert.deepEqual(validSeries.lines.at(-1), { x1: 0, y1: 19.4, x2: 15, y2: 19.4 });
+
+const tiltedSeries = buildHorizontalLineSeries({
+  startX: 0,
+  endX: 15,
+  count: 24,
+  startY: 0.5,
+  endY: null,
+  spacing: 0.8,
+  tilt: 0.3,
+  pageWidth: 15,
+  pageHeight: 20,
+});
+
+assert.equal(tiltedSeries.error, "");
+assert.deepEqual(tiltedSeries.lines[0], { x1: 0, y1: 0.5, x2: 15, y2: 0.8 });
+assert.deepEqual(tiltedSeries.lines.at(-1), { x1: 0, y1: 18.9, x2: 15, y2: 19.2 });
+
+const excessiveTilt = buildHorizontalLineSeries({
+  startX: 0,
+  endX: 15,
+  count: 2,
+  startY: 18,
+  endY: null,
+  spacing: 0.8,
+  tilt: 2,
+  pageWidth: 15,
+  pageHeight: 20,
+});
+
+assert.match(excessiveTilt.error, /spacing, or tilt/);
+assert.deepEqual(excessiveTilt.lines, []);
 
 const localizedSpacing = buildHorizontalLineSeries({
   startX: "0",

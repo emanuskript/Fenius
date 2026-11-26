@@ -25,6 +25,59 @@ function resultWithError(error) {
   return { error, lines: [] };
 }
 
+function lineResultWithError(error) {
+  return { error, line: null };
+}
+
+export function buildLineSegment({
+  x1,
+  y1,
+  x2,
+  y2,
+  pageWidth,
+  pageHeight,
+  snapStep = DEFAULT_SNAP_STEP_CM,
+}) {
+  const coordinates = [x1, y1, x2, y2].map(parseMeasurement);
+  const width = parseMeasurement(pageWidth);
+  const height = parseMeasurement(pageHeight);
+  const normalizedSnapStep = parseMeasurement(snapStep);
+
+  if (
+    coordinates.some((coordinate) => coordinate === null) ||
+    width === null ||
+    height === null ||
+    normalizedSnapStep === null ||
+    normalizedSnapStep <= 0
+  ) {
+    return lineResultWithError("Enter valid numeric coordinates for the line.");
+  }
+
+  const [startX, startY, endX, endY] = coordinates;
+  if (startX < 0 || startX > width || endX < 0 || endX > width) {
+    return lineResultWithError(`Line x coordinates must stay between 0 and ${width} cm.`);
+  }
+  if (startY < 0 || startY > height || endY < 0 || endY > height) {
+    return lineResultWithError(`Line y coordinates must stay between 0 and ${height} cm.`);
+  }
+  if (
+    Math.abs(endX - startX) < BOUNDS_TOLERANCE &&
+    Math.abs(endY - startY) < BOUNDS_TOLERANCE
+  ) {
+    return lineResultWithError("The line needs two different endpoints so it is visible.");
+  }
+
+  return {
+    error: "",
+    line: {
+      x1: snapMeasurement(startX, normalizedSnapStep),
+      y1: snapMeasurement(startY, normalizedSnapStep),
+      x2: snapMeasurement(endX, normalizedSnapStep),
+      y2: snapMeasurement(endY, normalizedSnapStep),
+    },
+  };
+}
+
 export function buildHorizontalLineSeries({
   startX,
   endX,
@@ -32,6 +85,7 @@ export function buildHorizontalLineSeries({
   startY,
   endY,
   spacing,
+  tilt = 0,
   pageWidth,
   pageHeight,
   snapStep = DEFAULT_SNAP_STEP_CM,
@@ -45,6 +99,7 @@ export function buildHorizontalLineSeries({
   const lineCount = parseMeasurement(count);
   const normalizedSnapStep = parseMeasurement(snapStep);
   const normalizedMaxLines = parseMeasurement(maxLines);
+  const normalizedTilt = parseMeasurement(tilt);
 
   if (
     x1 === null ||
@@ -52,6 +107,7 @@ export function buildHorizontalLineSeries({
     y0 === null ||
     width === null ||
     height === null ||
+    normalizedTilt === null ||
     normalizedSnapStep === null ||
     normalizedSnapStep <= 0
   ) {
@@ -104,22 +160,28 @@ export function buildHorizontalLineSeries({
   }
 
   const lines = Array.from({ length: lineCount }, (_, index) => {
-    const y = snapMeasurement(y0 + index * step, normalizedSnapStep);
+    const leftY = snapMeasurement(y0 + index * step, normalizedSnapStep);
+    const rightY = snapMeasurement(leftY + normalizedTilt, normalizedSnapStep);
     return {
       x1: snapMeasurement(x1, normalizedSnapStep),
-      y1: y,
+      y1: leftY,
       x2: snapMeasurement(x2, normalizedSnapStep),
-      y2: y,
+      y2: rightY,
     };
   });
 
   const firstOutsidePage = lines.findIndex(
-    (line) => line.y1 < -BOUNDS_TOLERANCE || line.y1 > height + BOUNDS_TOLERANCE
+    (line) =>
+      line.y1 < -BOUNDS_TOLERANCE ||
+      line.y1 > height + BOUNDS_TOLERANCE ||
+      line.y2 < -BOUNDS_TOLERANCE ||
+      line.y2 > height + BOUNDS_TOLERANCE
   );
   if (firstOutsidePage !== -1) {
     const line = lines[firstOutsidePage];
+    const outsideY = line.y1 < 0 || line.y1 > height ? line.y1 : line.y2;
     return resultWithError(
-      `Line ${firstOutsidePage + 1} would be at ${line.y1} cm, outside the ${height} cm page. Reduce the line count or spacing.`
+      `Line ${firstOutsidePage + 1} would reach ${outsideY} cm, outside the ${height} cm page. Reduce the line count, spacing, or tilt.`
     );
   }
 
